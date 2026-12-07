@@ -22,6 +22,29 @@ const SEVERITY_TO_SARIF_LEVEL: Record<string, string> = {
   low: "note",
 };
 
+/**
+ * Deterministic FNV-1a fingerprint for one finding. SARIF consumers such
+ * as GitHub Code Scanning use partialFingerprints to track the same alert
+ * across runs; without them, line shifts look like new alerts. The hash
+ * covers rule, file, function, and message -- deliberately not the line
+ * number, so unrelated edits above a finding do not churn its identity.
+ * It is an identity key, not a security hash.
+ */
+function findingFingerprint(finding: FileFinding): string {
+  const basis = [
+    finding.id,
+    finding.file.replace(/\\/g, "/"),
+    finding.location.function ?? "",
+    finding.message,
+  ].join("\n");
+  let hash = 0x811c9dc5;
+  for (let i = 0; i < basis.length; i++) {
+    hash ^= basis.charCodeAt(i);
+    hash = Math.imul(hash, 0x01000193) >>> 0;
+  }
+  return hash.toString(16).padStart(8, "0");
+}
+
 export function toSarifLog(
   report: ScanReport,
   options: SarifOptions,
@@ -44,11 +67,14 @@ export function toSarifLog(
     });
   }
   const rules = [...rulesById.values()];
+  const ruleIndexById = new Map(rules.map((rule, index) => [rule.id, index]));
 
   const results = report.findings.map((finding) => ({
     ruleId: finding.id,
+    ruleIndex: ruleIndexById.get(finding.id) ?? 0,
     level: SEVERITY_TO_SARIF_LEVEL[finding.severity] ?? "warning",
     message: { text: finding.message },
+    partialFingerprints: { "auditpulse/v1": findingFingerprint(finding) },
     locations: [
       {
         physicalLocation: {
