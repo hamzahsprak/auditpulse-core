@@ -86,18 +86,32 @@ function collectFunctions(
   node: import("tree-sitter").SyntaxNode,
   out: ScannedFunction[],
 ): ScannedFunction[] {
+  // Outer attributes are siblings immediately before the item they
+  // annotate; collect each run and hand it to the next function only.
+  let pendingAttributes: string[] = [];
   for (const child of node.children) {
+    if (child.type === "attribute_item") {
+      pendingAttributes.push(child.text);
+      continue;
+    }
     if (child.type === "function_item") {
-      const fn = toAstFunction(child);
+      const fn = toAstFunction(child, pendingAttributes);
       if (fn) out.push(fn);
+      pendingAttributes = [];
       continue; // declarations cannot nest inside declared bodies
+    }
+    if (child.type !== "line_comment" && child.type !== "block_comment") {
+      pendingAttributes = [];
     }
     collectFunctions(child, out);
   }
   return out;
 }
 
-function toAstFunction(node: import("tree-sitter").SyntaxNode): ScannedFunction | null {
+function toAstFunction(
+  node: import("tree-sitter").SyntaxNode,
+  attributes: string[] = [],
+): ScannedFunction | null {
   const nameNode = node.childForFieldName("name");
   const bodyNode = node.childForFieldName("body");
   if (nameNode === null || bodyNode === null) {
@@ -126,5 +140,6 @@ function toAstFunction(node: import("tree-sitter").SyntaxNode): ScannedFunction 
     bodyInner: open >= 0 ? body.slice(open + 1) : "",
     bodyLine,
     bodyColumn: bodyNode.startPosition.column + 1,
+    attributes,
   };
 }

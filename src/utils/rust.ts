@@ -96,15 +96,36 @@ export function locateLine(
 }
 
 /**
+ * Attribute macros that expand to a require_auth gate ahead of the body
+ * (OpenZeppelin Stellar access control). `has_role`/`has_any_role` are
+ * deliberately absent: they only test a role, anyone can pass a role
+ * holder's address, so they are not an authorization boundary.
+ */
+const AUTH_ATTRIBUTE =
+  /^#\[\s*(?:[A-Za-z_]\w*::)*only_(?:owner|admin|role|any_role)\b/;
+
+/** True when an outer attribute macro already gates the function. */
+export function hasAuthAttribute(fn: ScannedFunction): boolean {
+  return (fn.attributes ?? []).some((attr) => AUTH_ATTRIBUTE.test(attr.trim()));
+}
+
+/**
  * Extracts top-level functions by brace counting, one nesting level per
  * function. `macro_rules!` blocks are skipped as a unit (brace-based, no
- * macro internals are parsed).
+ * macro internals are parsed). Outer attributes directly above a
+ * declaration are collected onto the function they annotate.
  */
 export function extractRustFunctions(code: string): ScannedFunction[] {
   const lines = code.split("\n");
   const fns: ScannedFunction[] = [];
-  let current: { line: number; name: string; body: string[]; depth: number } | null =
-    null;
+  let current: {
+    line: number;
+    name: string;
+    body: string[];
+    depth: number;
+    attributes: string[];
+  } | null = null;
+  let pendingAttributes: string[] = [];
 
   const count = (line: string, ch: "{" | "}"): number =>
     line.split(ch).length - 1;
@@ -125,6 +146,14 @@ export function extractRustFunctions(code: string): ScannedFunction[] {
 
       const match = /\bfn\s+([A-Za-z_]\w*)\s*[(<]/.exec(line);
       if (!match) {
+        const attr = /^\s*(#\[.*\])\s*$/.exec(line);
+        if (attr) {
+          pendingAttributes.push(attr[1] ?? "");
+        } else if (!/^\s*(\/\/|$)/.test(line)) {
+          // Any other code (impl/struct/mod/brace) ends the attribute run,
+          // so e.g. #[contractimpl] never attaches to the first method.
+          pendingAttributes = [];
+        }
         continue;
       }
       current = {
@@ -132,7 +161,9 @@ export function extractRustFunctions(code: string): ScannedFunction[] {
         name: match[1] ?? "<anonymous>",
         body: [line],
         depth: 0,
+        attributes: pendingAttributes,
       };
+      pendingAttributes = [];
     } else {
       current.body.push(line);
     }
@@ -151,6 +182,7 @@ export function extractRustFunctions(code: string): ScannedFunction[] {
         body,
         bodyInner: open >= 0 ? body.slice(open + 1) : "",
         bodyLine: current.line + (open >= 0 ? body.slice(0, open).split("\n").length - 1 : 0),
+        attributes: current.attributes,
       });
       current = null;
     }

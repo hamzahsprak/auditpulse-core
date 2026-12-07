@@ -40,6 +40,13 @@ export interface ScannedFunction {
   bodyLine: number;
   /** 1-based column of the body's opening brace; omitted in text-fallback extraction. */
   bodyColumn?: number;
+  /**
+   * Outer attributes written directly above the declaration, e.g.
+   * `#[only_owner]`, without the surrounding `#[...]` kept verbatim.
+   * Attribute macros expand before the body runs, so rules that judge
+   * authorization need them even though `body` starts at the fn token.
+   */
+  attributes?: string[];
 }
 
 /** Stable, machine-readable rule identifier, e.g. "AP-AUTH-001". */

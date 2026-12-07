@@ -1,6 +1,11 @@
 import type { Rule, ScannedFunction, Vulnerability } from "../types";
 import type { FunctionRule } from "../engine.js";
-import { extractRustFunctions, functionLocation, sanitizeKeepLines } from "../utils/rust.js";
+import {
+  extractRustFunctions,
+  functionLocation,
+  hasAuthAttribute,
+  sanitizeKeepLines,
+} from "../utils/rust.js";
 
 /**
  * Authorization-sensitive operations (token transfers, balance updates,
@@ -39,6 +44,11 @@ export class MissingRequireAuthPlugin implements Rule, FunctionRule {
    * than guessed at.
    */
   scanFunction(fn: ScannedFunction): Vulnerability[] {
+    // #[only_owner]-style attribute macros expand to require_auth ahead
+    // of the body, so the operation is already gated.
+    if (hasAuthAttribute(fn)) {
+      return [];
+    }
     const clean = sanitizeKeepLines(fn.body);
     const brace = clean.indexOf("{");
     const body = brace >= 0 ? clean.slice(brace) : clean;

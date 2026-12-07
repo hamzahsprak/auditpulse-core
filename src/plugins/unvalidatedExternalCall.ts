@@ -1,6 +1,11 @@
 import type { Rule, ScannedFunction, Vulnerability } from "../types";
 import type { FunctionRule } from "../engine.js";
-import { extractRustFunctions, functionLocation, sanitizeKeepLines } from "../utils/rust.js";
+import {
+  extractRustFunctions,
+  functionLocation,
+  hasAuthAttribute,
+  sanitizeKeepLines,
+} from "../utils/rust.js";
 
 /**
  * AP-CALL-001 — flags cross-contract / external invocations that perform a
@@ -96,7 +101,7 @@ export class UnvalidatedExternalCallPlugin implements Rule, FunctionRule {
     const body = sanitizeKeepLines(fn.bodyInner);
     const callSites = findCallSites(body);
 
-    if (callSites.length === 0 || AUTH_CHECK.test(body)) {
+    if (callSites.length === 0 || AUTH_CHECK.test(body) || hasAuthAttribute(fn)) {
       return [];
     }
 
